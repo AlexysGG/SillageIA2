@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { AuthUser, CatalogPerfume, SkinProfile } from '../types/perfume';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AuthUser, CatalogPerfume, SkinProfile, UserReviewSummary } from '../types/perfume';
 import {
   computePrediction,
   generateSkinTwins,
@@ -66,6 +66,23 @@ export const SkinTwinsSection: React.FC<SkinTwinsSectionProps> = ({
   const [detectingGps, setDetectingGps] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [expandedTwin, setExpandedTwin] = useState<number | null>(null);
+  const [myReviews, setMyReviews] = useState<UserReviewSummary[]>([]);
+  const [loadingMyReviews, setLoadingMyReviews] = useState(false);
+
+  useEffect(() => {
+    if (!user) {
+      setMyReviews([]);
+      return;
+    }
+    setLoadingMyReviews(true);
+    fetch('/api/user/reviews')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list) => {
+        if (Array.isArray(list)) setMyReviews(list);
+      })
+      .catch(() => {})
+      .finally(() => setLoadingMyReviews(false));
+  }, [user]);
   const [alertsEnabled, setAlertsEnabled] = useState(
     typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted'
   );
@@ -622,6 +639,50 @@ export const SkinTwinsSection: React.FC<SkinTwinsSectionProps> = ({
               </div>
             </div>
           )}
+
+          {/* Mis Reseñas Publicadas */}
+          <div className="bg-white/75 backdrop-blur-xl rounded-2xl border border-white/80 p-5 sm:p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold font-serif-luxury text-zinc-950">
+                  Mis Reseñas Publicadas ({myReviews.length})
+                </h3>
+                <p className="text-xs text-zinc-500">
+                  Historial de reseñas que has escrito en SILLAGE IA.
+                </p>
+              </div>
+            </div>
+
+            {loadingMyReviews ? (
+              <p className="text-xs text-zinc-500">Cargando tus reseñas...</p>
+            ) : myReviews.length === 0 ? (
+              <div className="p-5 rounded-xl bg-zinc-50/80 border border-dashed border-zinc-200 text-xs text-zinc-500 text-center">
+                Aún no has publicado reseñas. Entra a cualquier perfume del catálogo para dejar tu primera opinión.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {myReviews.map((rev) => {
+                  const targetPerfume = catalog.find((c) => c.id === rev.perfumeId);
+                  return (
+                    <div
+                      key={rev.id}
+                      onClick={() => targetPerfume && onSelectCatalogPerfume(targetPerfume)}
+                      className="p-3.5 rounded-xl bg-white border border-zinc-200/80 hover:border-zinc-300 transition-colors cursor-pointer space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-zinc-950">
+                          {rev.perfumeName}{' '}
+                          <span className="font-normal text-zinc-500">· {rev.perfumeBrand}</span>
+                        </span>
+                        <span className="text-xs font-bold text-amber-600">{rev.rating} ★ · {rev.duration}</span>
+                      </div>
+                      <p className="text-xs text-zinc-700">{rev.comment}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </>
       )}
     </section>

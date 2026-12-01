@@ -357,8 +357,11 @@ export function generatePerfumeReviews(
 /* ---------- Web Share API para fragancias del catálogo ---------- */
 export async function shareCatalogPerfume(perfume: CatalogPerfume): Promise<ShareResult> {
   const shareTitle = `${perfume.name} — ${perfume.brand}`;
-  const shareText = `Mira esta fragancia en Aura x Gemelos de Piel: ${perfume.name} (${perfume.brand}) · ${perfume.rating.toFixed(1)}★ · ${perfume.concentration}`;
-  const shareUrl = typeof window !== 'undefined' ? window.location.href : 'https://aura.app';
+  const shareText = `Mira esta fragancia en SILLAGE IA: ${perfume.name} (${perfume.brand}) · $${perfume.price.toLocaleString('es-MX')} MXN · ${perfume.rating.toFixed(1)}★`;
+  const shareUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/?perfume=${perfume.id}`
+      : `https://sillage-ia.app/?perfume=${perfume.id}`;
 
   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     try {

@@ -12,6 +12,10 @@ import { CatalogSection } from './components/CatalogSection';
 import { CatalogDetailModal } from './components/CatalogDetailModal';
 import { SkinTwinsSection } from './components/SkinTwinsSection';
 import { VibeTranslatorSection } from './components/VibeTranslatorSection';
+import { PerfumeCreatorSection } from './components/PerfumeCreatorSection';
+import { PerfumePage } from './components/PerfumePage';
+import { CartDrawer } from './components/CartDrawer';
+import { AdminCatalogModal } from './components/AdminCatalogModal';
 import { AuthModal } from './components/AuthModal';
 import { WishlistDrawer } from './components/WishlistDrawer';
 import { OfflineBanner } from './components/OfflineBanner';
@@ -23,6 +27,7 @@ import {
   CatalogPerfume,
   AuthUser,
   SkinProfile,
+  CartItem,
 } from './types/perfume';
 import { CATALOG_PERFUMES } from './data/catalogPerfumes';
 import { usePWAInstall } from './hooks/usePWAInstall';
@@ -55,9 +60,66 @@ export default function App() {
   const [results, setResults] = useState<RecommendationResponse | null>(null);
   const [selectedPerfume, setSelectedPerfume] = useState<PerfumeItem | null>(null);
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [searchSubMode, setSearchSubMode] = useState<'dupes' | 'vibes'>('dupes');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('sillage_cart');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('sillage_cart', JSON.stringify(cart));
+    } catch {}
+  }, [cart]);
+
+  const handleAddToCart = (perfume: CatalogPerfume) => {
+    setCart((prev) => {
+      const idx = prev.findIndex((i) => i.perfume.id === perfume.id);
+      if (idx >= 0) {
+        return prev.map((i, k) => (k === idx ? { ...i, quantity: i.quantity + 1 } : i));
+      }
+      return [...prev, { perfume, quantity: 1 }];
+    });
+    setInAppNotification({
+      title: 'Agregado al carrito',
+      body: `${perfume.name} (${perfume.brand}) añadido a tu carrito.`,
+    });
+    setTimeout(() => setInAppNotification(null), 3000);
+  };
+
+  const handleUpdateCartQty = (perfumeId: number, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((i) => (i.perfume.id === perfumeId ? { ...i, quantity: i.quantity + delta } : i))
+        .filter((i) => i.quantity > 0)
+    );
+  };
+
+  const handleRemoveCartItem = (perfumeId: number) => {
+    setCart((prev) => prev.filter((i) => i.perfume.id !== perfumeId));
+  };
+
+  const refreshCatalog = useCallback(async () => {
+    if (!navigator.onLine) return;
+    try {
+      const r = await fetch('/api/perfumes');
+      if (r.ok) {
+        const data = await r.json();
+        if (Array.isArray(data) && data.length > 0) {
+          setCatalog(data);
+        }
+      }
+    } catch {}
+  }, []);
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState(false);
   const [inAppNotification, setInAppNotification] = useState<{
     title: string;
@@ -353,6 +415,46 @@ export default function App() {
     handleConsultar(q, budget);
   };
 
+  // Sincronizar URL ?perfume=<id> con página propia de perfume
+  const openPerfumePage = useCallback((p: CatalogPerfume) => {
+    setSelectedCatalogPerfume(p);
+    setActiveTab('catalog');
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('perfume', String(p.id));
+      window.history.pushState({ perfumeId: p.id }, '', url.toString());
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
+  const closePerfumePage = useCallback(() => {
+    setSelectedCatalogPerfume(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('perfume');
+      window.history.pushState({}, '', url.toString());
+    }
+  }, []);
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      const pid = params.get('perfume');
+      if (pid) {
+        const found = catalog.find((c) => c.id === Number(pid));
+        if (found) {
+          setSelectedCatalogPerfume(found);
+          setActiveTab('catalog');
+        }
+      } else {
+        setSelectedCatalogPerfume(null);
+      }
+    };
+    syncFromUrl();
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, [catalog]);
+
   return (
     <div className="relative min-h-screen flex flex-col text-slate-900 selection:bg-slate-900 selection:text-white overflow-x-hidden">
       {/* Ambient Glassmorphism Backdrop Orbs */}
@@ -365,9 +467,14 @@ export default function App() {
       {/* Top Navbar */}
       <Navbar
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={(tab) => {
+          closePerfumePage();
+          setActiveTab(tab);
+        }}
         favoritesCount={favorites.length}
+        cartCount={cart.reduce((s, i) => s + i.quantity, 0)}
         onOpenWishlist={() => setIsWishlistOpen(true)}
+        onOpenCart={() => setIsCartOpen(true)}
         onOpenAuth={() => {
           setAuthModalMode('login');
           setIsAuthModalOpen(true);
@@ -415,49 +522,85 @@ export default function App() {
 
         {activeTab === 'search' && (
           <>
-            {/* Hero & Input Section */}
-            <SearchHero
-              query={query}
-              setQuery={setQuery}
-              maxPrice={maxPrice}
-              setMaxPrice={setMaxPrice}
-              onSearch={async () => {
-                if (getNotificationPermission() === 'default') {
-                  await requestNotificationPermission();
-                }
-                handleConsultar(query, maxPrice);
-              }}
-              isLoading={isLoading}
-            />
-
-            {/* Error message */}
-            {error && (
-              <div className="max-w-2xl mx-auto px-4 my-4">
-                <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-2xl flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <Info className="w-4 h-4 shrink-0" />
-                    <span>{error}</span>
-                  </div>
-                  <button
-                    onClick={() => handleConsultar(query, maxPrice)}
-                    className="font-bold underline hover:no-underline ml-3 flex items-center gap-1"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    Reintentar
-                  </button>
-                </div>
+            {/* Selector fusionado: Buscador de Dupes vs Traductor de Vibes */}
+            <div className="max-w-md mx-auto px-4 pt-6">
+              <div className="flex items-center p-1 rounded-full bg-white/65 backdrop-blur-xl border border-white/80 shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setSearchSubMode('dupes')}
+                  className={`flex-1 py-2 rounded-full text-xs font-semibold transition-all ${
+                    searchSubMode === 'dupes'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Buscador de Dupes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSearchSubMode('vibes')}
+                  className={`flex-1 py-2 rounded-full text-xs font-semibold transition-all ${
+                    searchSubMode === 'vibes'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Traductor de Vibes
+                </button>
               </div>
-            )}
+            </div>
 
-            {/* Results Section */}
-            {results && (
-              <ResultsSection
-                data={results}
-                currentMaxPrice={maxPrice}
-                onAdjustMaxPrice={(newMax) => {
-                  setMaxPrice(newMax);
-                  handleConsultar(query, newMax);
-                }}
+            {searchSubMode === 'dupes' ? (
+              <>
+                <SearchHero
+                  query={query}
+                  setQuery={setQuery}
+                  maxPrice={maxPrice}
+                  setMaxPrice={setMaxPrice}
+                  onSearch={async () => {
+                    if (getNotificationPermission() === 'default') {
+                      await requestNotificationPermission();
+                    }
+                    handleConsultar(query, maxPrice);
+                  }}
+                  isLoading={isLoading}
+                />
+
+                {error && (
+                  <div className="max-w-2xl mx-auto px-4 my-4">
+                    <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-2xl flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2">
+                        <Info className="w-4 h-4 shrink-0" />
+                        <span>{error}</span>
+                      </div>
+                      <button
+                        onClick={() => handleConsultar(query, maxPrice)}
+                        className="font-bold underline hover:no-underline ml-3 flex items-center gap-1"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        Reintentar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {results && (
+                  <ResultsSection
+                    data={results}
+                    currentMaxPrice={maxPrice}
+                    onAdjustMaxPrice={(newMax) => {
+                      setMaxPrice(newMax);
+                      handleConsultar(query, newMax);
+                    }}
+                    favorites={favorites}
+                    onToggleFavorite={handleToggleFavorite}
+                    onSelectPerfume={(perfume) => setSelectedPerfume(perfume)}
+                  />
+                )}
+              </>
+            ) : (
+              <VibeTranslatorSection
+                skinProfile={skinProfile}
                 favorites={favorites}
                 onToggleFavorite={handleToggleFavorite}
                 onSelectPerfume={(perfume) => setSelectedPerfume(perfume)}
@@ -466,22 +609,46 @@ export default function App() {
           </>
         )}
 
-        {activeTab === 'vibes' && (
-          <VibeTranslatorSection
-            skinProfile={skinProfile}
-            favorites={favorites}
-            onToggleFavorite={handleToggleFavorite}
-            onSelectPerfume={(perfume) => setSelectedPerfume(perfume)}
+        {activeTab === 'creator' && (
+          <PerfumeCreatorSection
+            catalog={catalog}
+            onSelectPerfume={(p) => openPerfumePage(p)}
           />
         )}
 
         {activeTab === 'catalog' && (
-          <CatalogSection
-            perfumes={catalog}
-            skinProfile={skinProfile}
-            onSelectPerfume={(p) => setSelectedCatalogPerfume(p)}
-            onFindDupes={handleFindDupesFromCatalog}
-          />
+          selectedCatalogPerfume ? (
+            <PerfumePage
+              perfume={selectedCatalogPerfume}
+              skinProfile={skinProfile}
+              authUser={authUser}
+              onBack={closePerfumePage}
+              onFindDupes={(p) => {
+                closePerfumePage();
+                setSearchSubMode('dupes');
+                handleFindDupesFromCatalog(p);
+              }}
+              onAddToCart={handleAddToCart}
+              onPerfumeUpdated={(updatedPerfume) => {
+                setSelectedCatalogPerfume(updatedPerfume);
+                setCatalog((prev) =>
+                  prev.map((item) => (item.id === updatedPerfume.id ? updatedPerfume : item))
+                );
+              }}
+            />
+          ) : (
+            <CatalogSection
+              perfumes={catalog}
+              skinProfile={skinProfile}
+              onSelectPerfume={(p) => openPerfumePage(p)}
+              onFindDupes={(p) => {
+                setSearchSubMode('dupes');
+                handleFindDupesFromCatalog(p);
+              }}
+              onAddToCart={handleAddToCart}
+              onOpenAdmin={() => setIsAdminOpen(true)}
+            />
+          )
         )}
 
         {activeTab === 'twins' && (
@@ -502,7 +669,7 @@ export default function App() {
               }
             }}
             onRefreshSyncCount={refreshPendingCount}
-            onSelectCatalogPerfume={(p) => setSelectedCatalogPerfume(p)}
+            onSelectCatalogPerfume={(p) => openPerfumePage(p)}
             onOpenAuth={(mode) => {
               setAuthModalMode(mode);
               setIsAuthModalOpen(true);
@@ -511,19 +678,22 @@ export default function App() {
         )}
       </main>
 
-      {/* Catalog Fragrance Detail Modal (Switch Global vs Gemelos de Piel) */}
-      <CatalogDetailModal
-        perfume={selectedCatalogPerfume}
-        skinProfile={skinProfile}
-        authUser={authUser}
-        onClose={() => setSelectedCatalogPerfume(null)}
-        onFindDupes={handleFindDupesFromCatalog}
-        onPerfumeUpdated={(updatedPerfume) => {
-          setSelectedCatalogPerfume(updatedPerfume);
-          setCatalog((prev) =>
-            prev.map((item) => (item.id === updatedPerfume.id ? updatedPerfume : item))
-          );
-        }}
+      {/* Shopping Cart Drawer */}
+      <CartDrawer
+        isOpen={isCartOpen}
+        items={cart}
+        onClose={() => setIsCartOpen(false)}
+        onUpdateQty={handleUpdateCartQty}
+        onRemoveItem={handleRemoveCartItem}
+        onClearCart={() => setCart([])}
+      />
+
+      {/* Admin Catalog CRUD Modal */}
+      <AdminCatalogModal
+        isOpen={isAdminOpen}
+        perfumes={catalog}
+        onClose={() => setIsAdminOpen(false)}
+        onCatalogUpdated={refreshCatalog}
       />
 
       {/* Fragrance Details Modal with Web Share API */}

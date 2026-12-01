@@ -58,7 +58,7 @@ export const SearchHero: React.FC<SearchHeroProps> = ({
           Encuentra tu aroma ideal al mejor precio
         </h1>
         <p className="mt-3 text-sm sm:text-base text-slate-500 max-w-xl mx-auto font-normal leading-relaxed">
-          Describe qué perfume te gusta o qué notas buscas. Nuestra IA analiza pirámides olfativas y encuentra equivalencias reales y económicas.
+          Describe qué perfume te gusta o qué notas buscas. Analizamos pirámides olfativas para encontrar equivalencias reales y económicas.
         </p>
       </div>
 

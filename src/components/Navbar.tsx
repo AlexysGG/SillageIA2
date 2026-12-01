@@ -1,13 +1,26 @@
 import React from 'react';
-import { Sparkles, Heart, Download, Bell, BookOpen, Users, Wand2, LogIn, User } from 'lucide-react';
+import {
+  Sparkles,
+  Heart,
+  Download,
+  Bell,
+  BookOpen,
+  Users,
+  FlaskConical,
+  LogIn,
+  User,
+  ShoppingBag,
+} from 'lucide-react';
 
-export type ActiveTab = 'search' | 'vibes' | 'catalog' | 'twins';
+export type ActiveTab = 'search' | 'creator' | 'catalog' | 'twins';
 
 interface NavbarProps {
   activeTab: ActiveTab;
   onTabChange: (tab: ActiveTab) => void;
   favoritesCount: number;
+  cartCount: number;
   onOpenWishlist: () => void;
+  onOpenCart: () => void;
   onOpenAuth: () => void;
   onReset: () => void;
   onOpenInstall: () => void;
@@ -22,7 +35,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
   onTabChange,
   favoritesCount,
+  cartCount,
   onOpenWishlist,
+  onOpenCart,
   onOpenAuth,
   onReset,
   onOpenInstall,
@@ -63,19 +78,19 @@ export const Navbar: React.FC<NavbarProps> = ({
             }`}
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-            <span>Sumiller AI</span>
+            <span>Dupes & Vibes</span>
           </button>
           <button
             type="button"
-            onClick={() => onTabChange('vibes')}
+            onClick={() => onTabChange('creator')}
             className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
-              activeTab === 'vibes'
+              activeTab === 'creator'
                 ? 'bg-white text-zinc-950 shadow-xs'
                 : 'text-zinc-600 hover:text-zinc-900'
             }`}
           >
-            <Wand2 className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Traductor de Vibes</span>
+            <FlaskConical className="w-3.5 h-3.5 text-indigo-600" />
+            <span>Creador</span>
           </button>
           <button
             type="button"
@@ -133,6 +148,20 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           )}
 
+          {/* Compact Cart Button */}
+          <button
+            onClick={onOpenCart}
+            className="relative p-2 rounded-full text-slate-600 hover:text-slate-900 bg-white/60 hover:bg-white border border-white/80 transition-all shadow-2xs"
+            title="Ver carrito de compras"
+          >
+            <ShoppingBag className="w-3.5 h-3.5 text-slate-700" />
+            {cartCount > 0 && (
+              <span className="absolute -top-1 -right-1 bg-emerald-600 text-white text-[9px] font-bold px-1 rounded-full min-w-4 text-center leading-tight">
+                {cartCount}
+              </span>
+            )}
+          </button>
+
           {/* Compact Wishlist Icon */}
           <button
             onClick={onOpenWishlist}
@@ -173,22 +202,22 @@ export const Navbar: React.FC<NavbarProps> = ({
         <button
           type="button"
           onClick={() => onTabChange('search')}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+          className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-full text-[11px] font-semibold transition-all ${
             activeTab === 'search' ? 'bg-zinc-900 text-white' : 'text-zinc-600'
           }`}
         >
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>Sumiller</span>
+          <Sparkles className="w-3 h-3" />
+          <span>Dupes/Vibes</span>
         </button>
         <button
           type="button"
-          onClick={() => onTabChange('vibes')}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
-            activeTab === 'vibes' ? 'bg-zinc-900 text-white' : 'text-zinc-600'
+          onClick={() => onTabChange('creator')}
+          className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-full text-[11px] font-semibold transition-all ${
+            activeTab === 'creator' ? 'bg-zinc-900 text-white' : 'text-zinc-600'
           }`}
         >
-          <Wand2 className="w-3.5 h-3.5" />
-          <span>Vibes</span>
+          <FlaskConical className="w-3 h-3" />
+          <span>Creador</span>
         </button>
         <button
           type="button"

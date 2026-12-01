@@ -62,6 +62,24 @@ export interface CatalogPerfume {
   description: string;
   perfumer: string;
   year: number;
+  imageUrl?: string;
+}
+
+export interface CartItem {
+  perfume: CatalogPerfume;
+  quantity: number;
+}
+
+export interface UserReviewSummary {
+  id: string;
+  perfumeId: number;
+  perfumeName: string;
+  perfumeBrand: string;
+  rating: number;
+  duration: string;
+  target: 'global' | 'twins' | 'both';
+  comment: string;
+  createdAt: string;
 }
 
 export interface AuthUser {

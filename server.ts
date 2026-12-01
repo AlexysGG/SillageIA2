@@ -70,6 +70,8 @@ interface StoreData {
   users: StoredUser[];
   profiles: StoredSkinProfile[];
   reviews: StoredReview[];
+  customPerfumes?: any[];
+  deletedPerfumeIds?: number[];
 }
 
 const DATA_DIR = path.join(__dirname, 'data');
@@ -78,7 +80,7 @@ const STORE_FILE = path.join(DATA_DIR, 'store.json');
 function readStore(): StoreData {
   try {
     if (!fs.existsSync(STORE_FILE)) {
-      return { users: [], profiles: [], reviews: [] };
+      return { users: [], profiles: [], reviews: [], customPerfumes: [], deletedPerfumeIds: [] };
     }
     const raw = fs.readFileSync(STORE_FILE, 'utf-8');
     const parsed = JSON.parse(raw);
@@ -86,9 +88,11 @@ function readStore(): StoreData {
       users: Array.isArray(parsed.users) ? parsed.users : [],
       profiles: Array.isArray(parsed.profiles) ? parsed.profiles : [],
       reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
+      customPerfumes: Array.isArray(parsed.customPerfumes) ? parsed.customPerfumes : [],
+      deletedPerfumeIds: Array.isArray(parsed.deletedPerfumeIds) ? parsed.deletedPerfumeIds : [],
     };
   } catch {
-    return { users: [], profiles: [], reviews: [] };
+    return { users: [], profiles: [], reviews: [], customPerfumes: [], deletedPerfumeIds: [] };
   }
 }
 
@@ -632,19 +636,237 @@ app.get('/api/supabase/status', (_req, res) => {
   });
 });
 
+function getLiveCatalog(store: StoreData) {
+  const deletedSet = new Set(store.deletedPerfumeIds || []);
+  const customList = Array.isArray(store.customPerfumes) ? store.customPerfumes : [];
+  const customById = new Map<number, any>(customList.map((p: any) => [Number(p.id), p]));
+
+  const mergedBase = CATALOG_PERFUMES.filter((p) => !deletedSet.has(p.id)).map((p) =>
+    customById.has(p.id) ? { ...p, ...customById.get(p.id) } : p
+  );
+
+  const baseIds = new Set(CATALOG_PERFUMES.map((p) => p.id));
+  const added = customList.filter((p: any) => !baseIds.has(Number(p.id)) && !deletedSet.has(Number(p.id)));
+  return [...added, ...mergedBase];
+}
+
 app.get('/api/perfumes', async (_req, res) => {
+  const store = readStore();
   const supabaseReviews = await fetchSupabaseReviews();
-  const reviews = supabaseReviews ?? readStore().reviews;
-  res.json(CATALOG_PERFUMES.map((p) => enrichPerfumeWithReviews(p, reviews)));
+  const reviews = supabaseReviews ?? store.reviews;
+  const catalog = getLiveCatalog(store);
+  res.json(catalog.map((p) => enrichPerfumeWithReviews(p, reviews)));
 });
 
 app.get('/api/perfumes/:id', async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const perfume = CATALOG_PERFUMES.find((p) => p.id === id);
+  const store = readStore();
+  const perfume = getLiveCatalog(store).find((p) => p.id === id);
   if (!perfume) return res.status(404).json({ error: 'Perfume not found' });
   const supabaseReviews = await fetchSupabaseReviews(id);
-  const reviews = supabaseReviews ?? readStore().reviews;
+  const reviews = supabaseReviews ?? store.reviews;
   res.json(enrichPerfumeWithReviews(perfume, reviews));
+});
+
+// Admin CRUD para catálogo de perfumes
+const ADMIN_PASSCODE = process.env.ADMIN_KEY || 'sillage-admin-2026';
+function isAdminAuthorized(req: express.Request): boolean {
+  const headerKey = String(req.headers['x-admin-key'] || '');
+  const sessionUser = getSessionUser(req);
+  return headerKey === ADMIN_PASSCODE || sessionUser?.username.toLowerCase() === 'admin';
+}
+
+app.post('/api/admin/perfumes', (req, res) => {
+  if (!isAdminAuthorized(req)) {
+    return res.status(403).json({ error: 'Clave de administrador requerida' });
+  }
+  const body = req.body || {};
+  if (!body.name || !body.brand || !body.price) {
+    return res.status(400).json({ error: 'Nombre, marca y precio son requeridos' });
+  }
+  const store = readStore();
+  const live = getLiveCatalog(store);
+  const nextId = live.reduce((m, p) => Math.max(m, Number(p.id)), 0) + 1;
+  const newPerfume = {
+    id: nextId,
+    name: String(body.name).trim(),
+    brand: String(body.brand).trim(),
+    category: body.category === 'hombre' || body.category === 'mujer' ? body.category : 'unisex',
+    concentration: String(body.concentration || 'Eau de Parfum'),
+    volume: String(body.volume || '100ml'),
+    price: Number(body.price) || 990,
+    rating: Number(body.rating) || 4.5,
+    reviews: Number(body.reviews) || 120,
+    durationGlobal: String(body.durationGlobal || '7-9 horas promedio.'),
+    durationTwins: String(body.durationTwins || 'Buena fijación en piel hidratada.'),
+    alertaGlobal: body.alertaGlobal || null,
+    alertaTwins: body.alertaTwins || null,
+    notes: {
+      top: String(body.notes?.top || 'Bergamota, Pimienta rosa'),
+      heart: String(body.notes?.heart || 'Jazmín, Lavanda'),
+      base: String(body.notes?.base || 'Sándalo, Almizcle, Ámbar'),
+    },
+    description: String(body.description || 'Fragancia añadida al catálogo oficial de SILLAGE IA.'),
+    perfumer: String(body.perfumer || 'Casa Perfumista'),
+    year: Number(body.year) || 2025,
+    imageUrl: body.imageUrl ? String(body.imageUrl).trim() : undefined,
+  };
+  store.customPerfumes = [newPerfume, ...(store.customPerfumes || [])];
+  writeStore(store);
+  return res.status(201).json(newPerfume);
+});
+
+app.put('/api/admin/perfumes/:id', (req, res) => {
+  if (!isAdminAuthorized(req)) {
+    return res.status(403).json({ error: 'Clave de administrador requerida' });
+  }
+  const id = parseInt(req.params.id, 10);
+  const store = readStore();
+  const existing = getLiveCatalog(store).find((p) => p.id === id);
+  if (!existing) return res.status(404).json({ error: 'Perfume no encontrado' });
+
+  const body = req.body || {};
+  const updated = {
+    ...existing,
+    name: body.name !== undefined ? String(body.name).trim() : existing.name,
+    brand: body.brand !== undefined ? String(body.brand).trim() : existing.brand,
+    category: body.category || existing.category,
+    concentration: body.concentration || existing.concentration,
+    volume: body.volume || existing.volume,
+    price: body.price !== undefined ? Number(body.price) : existing.price,
+    description: body.description !== undefined ? String(body.description) : existing.description,
+    imageUrl: body.imageUrl !== undefined ? String(body.imageUrl).trim() || undefined : existing.imageUrl,
+    notes: body.notes
+      ? {
+          top: String(body.notes.top ?? existing.notes.top),
+          heart: String(body.notes.heart ?? existing.notes.heart),
+          base: String(body.notes.base ?? existing.notes.base),
+        }
+      : existing.notes,
+  };
+
+  const list = store.customPerfumes || [];
+  const idx = list.findIndex((p: any) => Number(p.id) === id);
+  if (idx >= 0) {
+    list[idx] = updated;
+  } else {
+    list.unshift(updated);
+  }
+  store.customPerfumes = list;
+  writeStore(store);
+  return res.json(updated);
+});
+
+app.delete('/api/admin/perfumes/:id', (req, res) => {
+  if (!isAdminAuthorized(req)) {
+    return res.status(403).json({ error: 'Clave de administrador requerida' });
+  }
+  const id = parseInt(req.params.id, 10);
+  const store = readStore();
+  store.customPerfumes = (store.customPerfumes || []).filter((p: any) => Number(p.id) !== id);
+  store.deletedPerfumeIds = Array.from(new Set([...(store.deletedPerfumeIds || []), id]));
+  writeStore(store);
+  return res.json({ deleted: true, id });
+});
+
+// Reseñas del usuario autenticado (para mostrarlas en su perfil)
+app.get('/api/user/reviews', async (req, res) => {
+  const user = getSessionUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required' });
+
+  const store = readStore();
+  const supabaseReviews = await fetchSupabaseReviews();
+  const allReviews = supabaseReviews ?? store.reviews;
+  const catalog = getLiveCatalog(store);
+  const catalogMap = new Map(catalog.map((p) => [p.id, p]));
+
+  const mine = allReviews
+    .filter(
+      (r) =>
+        (r.userId !== null && r.userId !== undefined && Number(r.userId) === user.id) ||
+        r.author.toLowerCase() === user.username.toLowerCase()
+    )
+    .map((r) => {
+      const p = catalogMap.get(r.perfumeId);
+      return {
+        id: r.id,
+        perfumeId: r.perfumeId,
+        perfumeName: p?.name || `Perfume #${r.perfumeId}`,
+        perfumeBrand: p?.brand || '',
+        rating: r.rating,
+        duration: r.duration,
+        target: r.target,
+        comment: r.comment,
+        createdAt: r.createdAt,
+      };
+    });
+
+  return res.json(mine);
+});
+
+// Checkout simulado + envío gratuito de confirmación (Resend API si está configurada, o simulación dev)
+app.post('/api/orders/checkout', async (req, res) => {
+  const { customerName, customerEmail, address = 'Envío estándar', items = [] } = req.body || {};
+  if (!customerName || !customerEmail || !Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Nombre, correo y al menos un producto son requeridos' });
+  }
+
+  const totalMXN = items.reduce(
+    (sum: number, item: any) => sum + Number(item.price || 0) * Number(item.quantity || 1),
+    0
+  );
+  const orderId = `SIL-${Date.now().toString().slice(-6)}`;
+  const createdAt = new Date().toISOString();
+
+  let emailStatus: 'sent_via_resend' | 'simulated_dev' = 'simulated_dev';
+  const resendKey = process.env.RESEND_API_KEY;
+
+  if (resendKey) {
+    try {
+      const itemsHtml = items
+        .map(
+          (i: any) =>
+            `<li><strong>${i.name}</strong> (${i.brand}) x${i.quantity} — $${Math.round(
+              Number(i.price) * Number(i.quantity)
+            ).toLocaleString('es-MX')} MXN</li>`
+        )
+        .join('');
+      const resendRes = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: process.env.RESEND_FROM || 'SILLAGE IA <onboarding@resend.dev>',
+          to: [String(customerEmail).trim()],
+          subject: `Confirmación de pedido simulado ${orderId} · SILLAGE IA`,
+          html: `<h2>¡Gracias por tu pedido, ${String(customerName)}!</h2>
+            <p>Pedido <strong>${orderId}</strong> (simulación de desarrollo).</p>
+            <ul>${itemsHtml}</ul>
+            <p><strong>Total: $${Math.round(totalMXN).toLocaleString('es-MX')} MXN</strong></p>
+            <p>Dirección: ${String(address)}</p>`,
+        }),
+      });
+      if (resendRes.ok) {
+        emailStatus = 'sent_via_resend';
+      }
+    } catch (err) {
+      console.warn('[Checkout] Resend fallback to simulation:', err);
+    }
+  }
+
+  return res.status(201).json({
+    orderId,
+    status: 'confirmed_simulation',
+    emailStatus,
+    customerName: String(customerName).trim(),
+    customerEmail: String(customerEmail).trim(),
+    address: String(address).trim(),
+    totalMXN: Math.round(totalMXN),
+    items,
+    createdAt,
+  });
 });
 
 app.get('/api/perfumes/:id/reviews', async (req, res) => {
@@ -662,7 +884,8 @@ app.get('/api/perfumes/:id/reviews', async (req, res) => {
 
 app.post('/api/perfumes/:id/reviews', async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const perfume = CATALOG_PERFUMES.find((p) => p.id === id);
+  const store = readStore();
+  const perfume = getLiveCatalog(store).find((p) => p.id === id);
   if (!perfume) return res.status(404).json({ error: 'Perfume not found' });
 
   const sessionUser = getSessionUser(req);

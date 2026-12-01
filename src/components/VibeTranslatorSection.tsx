@@ -100,7 +100,7 @@ export const VibeTranslatorSection: React.FC<VibeTranslatorSectionProps> = ({
           Describe una sensación, lugar o vibra
         </h1>
         <p className="mt-3 text-sm sm:text-base text-zinc-500 max-w-xl mx-auto leading-relaxed">
-          ¿Quieres oler a bosque húmedo, a ropa limpia o a tarde de lluvia? Nuestra IA traduce tu vibra en notas olfativas y te recomienda perfumes reales.
+          ¿Quieres oler a bosque húmedo, a ropa limpia o a tarde de lluvia? Traducimos tu vibra en notas olfativas y te recomendamos perfumes reales.
         </p>
       </div>
 
