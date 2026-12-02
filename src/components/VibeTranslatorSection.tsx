@@ -94,7 +94,7 @@ export const VibeTranslatorSection: React.FC<VibeTranslatorSectionProps> = ({
       <div className="max-w-3xl mx-auto text-center mb-8 sm:mb-10">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-emerald-800 mb-4 tracking-wide uppercase">
           <Wand2 className="w-3.5 h-3.5 text-emerald-600" />
-          <span>Traductor de Vibes con Gemini AI</span>
+          <span>Traductor de Vibes</span>
         </div>
         <h1 className="text-3xl sm:text-5xl font-normal tracking-tight text-zinc-950 font-serif-luxury leading-tight">
           Describe una sensación, lugar o vibra
